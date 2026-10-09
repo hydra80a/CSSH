@@ -50,8 +50,9 @@ Output: `out/ssh-vpn.exe`. Copy only this file to Windows.
 Note for developers: Mono's class library has extra overloads that do not exist in .NET Framework (for example `string.TrimEnd(char)`); code compiled with Mono must not use them or it fails on Windows with "Method not found".
 
 ## Screenshots (older version) :
-![image](https://github.com/omidmousavi/CSharp-SSH-VPN/assets/67155909/08490916-3fe0-4e06-8e95-50c43a6b780b)
-![image](https://github.com/omidmousavi/CSharp-SSH-VPN/assets/67155909/bdcd2b05-a380-4b34-88e8-6c375559c035)
+<img width="278" height="225" alt="Screenshot (69)" src="https://github.com/user-attachments/assets/8a56653b-2908-4636-a0c3-3eccac978780" />
+<img width="275" height="246" alt="Screenshot (68)" src="https://github.com/user-attachments/assets/5d1a636a-ef52-4b58-848c-0c6f9dee7bfb" />
+
 
 ## Credits :
 Based on the original project https://github.com/omidmousavi/CSharp-SSH-VPN
