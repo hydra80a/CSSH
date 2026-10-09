@@ -3,7 +3,7 @@
 
 **A Simple & Modern SSH Client**
 
-CSSH is a simple SSH client designed for easy and convenient remote server management.
+CSSH is a simple SSH client designed for easy 
 
 ## 📥 Download
 
