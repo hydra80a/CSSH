@@ -1,7 +1,7 @@
 
 # CSSH
 
-**A Simple & Modern SSH Client**
+**A Simple & Modern SSH vpn **
 
 CSSH is a simple SSH client designed for easy 
 
