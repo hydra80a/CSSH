@@ -12,8 +12,9 @@ Download the latest version of CSSH from the link below.
 **[⬇️ Download CSSH](https://github.com/hydra80a/CSSH/releases/latest)**
 
 ## 📸 Screenshots
-<img width="278" height="225" alt="Screenshot (69)" src="https://github.com/user-attachments/assets/8a56653b-2908-4636-a0c3-3eccac978780" />
-<img width="275" height="246" alt="Screenshot (68)" src="https://github.com/user-attachments/assets/5d1a636a-ef52-4b58-848c-0c6f9dee7bfb" />
+<img width="317" height="328" alt="Screenshot (79)" src="https://github.com/user-attachments/assets/966b171a-c13d-4abb-90c5-63961aeeeda0" />
+<img width="284" height="268" alt="Screenshot (78)" src="https://github.com/user-attachments/assets/ce098c18-b951-49a8-aeac-53cb06ae6f24" />
+
 
 ## 🔗 Links
 
