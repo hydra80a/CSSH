@@ -186,7 +186,7 @@ jobs:
             }
           }
           if ($missing.Count -gt 0) {
-$gac = "${env:WINDIR}\Microsoft.NET\assembly\GAC_MSIL"
+            $gac = "${env:WINDIR}\Microsoft.NET\assembly\GAC_MSIL"
             $detail = ($missing | ForEach-Object {
               $base = [IO.Path]::GetFileNameWithoutExtension($_)
               "$_ (referenced by $($parentOf[$_])) [pack=$(Test-Path (Join-Path $tp "$base.dll")) gac=$(Test-Path (Join-Path $gac $base))]"
