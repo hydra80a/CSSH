@@ -91,6 +91,42 @@ jobs:
           Get-Item release/CSSH.exe | Format-List Name, Length
           Get-Content release/CSSH.exe.sha256
 
+      - name: Verify embedded dependencies
+        shell: pwsh
+        run: |
+          $exe = [System.Reflection.Assembly]::LoadFile("$PWD\release\CSSH.exe")
+          $embedded = @($exe.GetManifestResourceNames())
+          Write-Output "::notice::Embedded resources ($($embedded.Count)): $($embedded -join ', ')"
+          $pkgs = (Get-ChildItem packages -Directory -ErrorAction SilentlyContinue).Name -join ', '
+          Write-Output "::notice::Restored packages: $pkgs"
+          $tp = "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.6.2"
+          function Is-FrameworkAssembly([string]$n) {
+            return (Test-Path (Join-Path $tp "$n.dll")) -or (Test-Path (Join-Path "$tp\Facades" "$n.dll")) -or ($n -eq 'mscorlib') -or ($n -eq 'netstandard')
+          }
+          $missing = @()
+          $resolved = @{}
+          $queue = New-Object System.Collections.Generic.Queue[string]
+          $queue.Enqueue("Renci.SshNet.dll")
+          while ($queue.Count -gt 0) {
+            $name = $queue.Dequeue()
+            if ($resolved.ContainsKey($name)) { continue }
+            $resolved[$name] = $true
+            if ($embedded -notcontains $name) { $missing += $name; continue }
+            $file = Get-ChildItem packages -Recurse -Filter $name -ErrorAction SilentlyContinue |
+                    Where-Object { $_.FullName -match '\\lib\\' } | Select-Object -First 1
+            if (-not $file) { continue }
+            $asm = [System.Reflection.Assembly]::LoadFile($file.FullName)
+            foreach ($r in $asm.GetReferencedAssemblies()) {
+              if (Is-FrameworkAssembly $r.Name) { continue }
+              $queue.Enqueue("$($r.Name).dll")
+            }
+          }
+          if ($missing.Count -gt 0) {
+            Write-Output "::error::Assemblies referenced at runtime but NOT embedded in CSSH.exe: $($missing -join ', ')"
+            exit 1
+          }
+          Write-Output "::notice::OK: all $($resolved.Count) dependency assemblies are embedded ($($resolved.Keys -join ', '))"
+
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
@@ -118,9 +154,9 @@ jobs:
           $hash = (Get-Content release/CSSH.exe.sha256).Split(' ')[0]
           $sizeKB = [math]::Round((Get-Item release/CSSH.exe).Length / 1KB, 0)
           $notes = @"
-          ## CSSH 1.2.1
+          ## CSSH 1.2.2
 
-          A simple & modern SSH VPN client for Windows - bug-fix and maintenance release.
+          A simple & modern SSH VPN client for Windows - hotfix release.
           Single file, no installer, no admin rights, no telemetry.
 
           ### Files
@@ -132,13 +168,15 @@ jobs:
           - Windows 7 SP1 or later
           - .NET Framework 4.6.2 or later (preinstalled on Windows 10 / 11)
 
-          ### What's new in 1.2.1
-          - Fixed: a tunnel drop within the first second after connecting was not detected; the kill switch now engages correctly
-          - Fixed: the tray icon was blank and got stuck on the warning icon after a drop
-          - Fixed: the Settings window could crash on corrupted registry values
-          - Fixed: the saved server fingerprint id could mismatch when the stored port was invalid
-          - Security: the build now SHA-256 verifies the nuget.exe used for restore (``nuget.exe.sha256``)
-          - Repository: GPL-3.0 license, ``.gitignore`` and a full README
+          ### What's new in 1.2.2
+          - Fixed: loading a private key failed with "Could not load file or assembly 'System.Formats.Asn1'" - every SSH.NET dependency assembly is now embedded in the exe (single file), just like the WSL build script already did
+          - The build now refuses to publish unless every assembly referenced at runtime is embedded in the exe
+
+          ### Earlier changes in 1.2.1
+          - Fixed: missed connection-loss detection in the first second after connecting (kill switch)
+          - Fixed: blank tray icon, stuck on the warning icon after a drop
+          - Fixed: Settings crash on corrupted registry values; fingerprint id mismatch for an invalid stored port
+          - Security: nuget.exe SHA-256 lock; GPL-3.0 license; full README
 
           ### Verify your download
           ``certutil -hashfile CSSH.exe SHA256`` must print the SHA-256 value listed above.
@@ -152,8 +190,8 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             Write-Host "Release $tag exists - updating assets."
             gh release upload $tag release/CSSH.exe release/CSSH.exe.sha256 --clobber
-            gh release edit $tag --title "CSSH 1.2.1" --notes-file release-notes.md
+            gh release edit $tag --title "CSSH 1.2.2" --notes-file release-notes.md
           } else {
             Write-Host "Creating release $tag."
-            gh release create $tag release/CSSH.exe release/CSSH.exe.sha256 --target "${{ github.sha }}" --title "CSSH 1.2.1" --notes-file release-notes.md
+            gh release create $tag release/CSSH.exe release/CSSH.exe.sha256 --target "${{ github.sha }}" --title "CSSH 1.2.2" --notes-file release-notes.md
           }
