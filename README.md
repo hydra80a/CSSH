@@ -40,6 +40,10 @@ Download the latest version of CSSH from the link below.
 2. Restore NuGet packages (happens automatically on the first build)
 3. Build the **Release** configuration → `ssh-vpn\bin\Release\CSSH.exe`
 
+All SSH.NET dependency DLLs are embedded into `CSSH.exe` at build time, so the app stays a single file.
+When building with Visual Studio, run `generate-embedded-deps.ps1` once after restoring NuGet packages
+(CI runs it automatically).
+
 ### Mono (Linux / WSL)
 
 ```bash
