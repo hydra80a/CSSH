@@ -69,28 +69,22 @@ jobs:
       - name: Generate embedded dependency list
         shell: pwsh
         run: |
-          # 1) Install transitive dependencies declared in the restored .nuspec files.
-          #    (nuget restore for packages.config does not pull them automatically.)
-          for ($pass = 0; $pass -lt 4; $pass++) {
-            $need = @{}
-            foreach ($n in (Get-ChildItem packages -Recurse -Filter *.nuspec -ErrorAction SilentlyContinue)) {
-              try { [xml]$x = Get-Content $n.FullName -Raw } catch { continue }
-              foreach ($d in $x.SelectNodes("//*[local-name()='dependency']")) {
-                $id = "$($d.id)"
-                if (-not $id) { continue }
-                $ver = "$($d.version)".Trim('[', ']', '(', ')')
-                $ver = ($ver -split ',')[0].Trim()
-                if (-not $ver) { continue }
-                $existing = Get-ChildItem packages -Directory -Filter "$id.*" -ErrorAction SilentlyContinue
-                if (-not $existing) { $need["$id|$ver"] = $true }
-              }
-            }
-            Write-Output "::notice::Closure pass $pass : $($need.Count) package(s) still needed"
-            if ($need.Count -eq 0) { break }
-            foreach ($k in @($need.Keys)) {
-              $parts = $k.Split('|')
-              Write-Output "::notice::nuget install $($parts[0]) $($parts[1])"
-              & nuget install $parts[0] -Version $parts[1] -OutputDirectory packages -NonInteractive | Out-Null
+          # 1) Install runtime dependencies that packages.config restore does not pull
+          #    transitively (SSH.NET on net462 needs System.Formats.Asn1 & friends at runtime).
+          $explicit = @(
+            @{ id = 'System.Formats.Asn1'; ver = '10.0.10' },
+            @{ id = 'System.Memory'; ver = '4.5.5' },
+            @{ id = 'System.Buffers'; ver = '4.5.1' },
+            @{ id = 'System.Runtime.CompilerServices.Unsafe'; ver = '6.0.0' },
+            @{ id = 'Microsoft.Extensions.DependencyInjection.Abstractions'; ver = '8.0.0' }
+          )
+          foreach ($p in $explicit) {
+            if (Get-ChildItem packages -Directory -Filter "$($p.id).*" -ErrorAction SilentlyContinue) { continue }
+            Write-Output "::notice::nuget install $($p.id) $($p.ver)"
+            & nuget install $p.id -Version $p.ver -OutputDirectory packages -NonInteractive | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+              Write-Output "::notice::version $($p.ver) not found - installing latest $($p.id)"
+              & nuget install $p.id -OutputDirectory packages -NonInteractive | Out-Null
             }
           }
           # 2) Dump what restore produced (full layout) for diagnosability.
@@ -163,9 +157,11 @@ jobs:
           function Is-FrameworkAssembly([string]$n) {
             if ($n -eq 'mscorlib' -or $n -eq 'netstandard') { return $true }
             $fx = "${env:WINDIR}\Microsoft.NET\Framework64\v4.0.30319"
+            $gac = "${env:WINDIR}\Microsoft.NET\assembly\GAC_MSIL"
             foreach ($dir in @($tp, "$tp\Facades", $fx, "$fx\Facades")) {
               if (Test-Path (Join-Path $dir "$n.dll")) { return $true }
             }
+            if (Test-Path (Join-Path $gac $n)) { return $true }
             return $false
           }
           $missing = @()
@@ -190,7 +186,11 @@ jobs:
             }
           }
           if ($missing.Count -gt 0) {
-            $detail = ($missing | ForEach-Object { "$_ (referenced by $($parentOf[$_]))" }) -join '%0A'
+$gac = "${env:WINDIR}\Microsoft.NET\assembly\GAC_MSIL"
+            $detail = ($missing | ForEach-Object {
+              $base = [IO.Path]::GetFileNameWithoutExtension($_)
+              "$_ (referenced by $($parentOf[$_])) [pack=$(Test-Path (Join-Path $tp "$base.dll")) gac=$(Test-Path (Join-Path $gac $base))]"
+            }) -join '%0A'
             Write-Output "::error::Assemblies referenced at runtime but NOT embedded in CSSH.exe:%0A$detail"
             exit 1
           }
