@@ -20,11 +20,33 @@ jobs:
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@v2
 
+      - name: Ensure .NET Framework 4.6.2 targeting pack
+        shell: pwsh
+        run: |
+          $tp = "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.6.2"
+          if (Test-Path "$tp\mscorlib.dll") {
+            Write-Host "4.6.2 targeting pack already present"
+          } else {
+            choco install netfx-4.6.2-devpack -y --no-progress
+          }
+
       - name: Restore NuGet packages
         run: nuget restore ssh-vpn.sln -PackagesDirectory packages
 
       - name: Build (Release)
-        run: msbuild ssh-vpn.sln /p:Configuration=Release /p:Platform="Any CPU" /m /v:m
+        shell: pwsh
+        run: |
+          & msbuild ssh-vpn.sln -p:Configuration=Release "-p:Platform=Any CPU" -m -v:m -nologo 2>&1 | Tee-Object -FilePath build.log
+          $code = $LASTEXITCODE
+          Select-String -Path build.log -Pattern ": (error|warning) " | Select-Object -First 40 | ForEach-Object {
+            $sev = if ($_.Line -match ": error ") { "error" } else { "warning" }
+            Write-Output "::$sev::$($_.Line)"
+          }
+          if ($code -ne 0) {
+            $tail = (Get-Content build.log -Tail 30) -join "`n"
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### msbuild output (tail)`n``````n$tail`n``````"
+          }
+          exit $code
 
       - name: Prepare release files
         shell: pwsh
@@ -35,6 +57,14 @@ jobs:
           Set-Content -Path release/CSSH.exe.sha256 -Value "$h  CSSH.exe" -Encoding ascii
           Get-Item release/CSSH.exe | Format-List Name, Length
           Get-Content release/CSSH.exe.sha256
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
