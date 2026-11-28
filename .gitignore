@@ -20,3 +20,4 @@ Desktop.ini
 
 # NOTE: deps.sha256 and nuget.exe.sha256 are the dependency locks.
 # Keep them committed - do not add them here.
+node_modules/
