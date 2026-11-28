@@ -1,0 +1,44 @@
+name: Build Windows release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - arena/8d7e82c8-cssh
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build CSSH.exe (Release)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Restore NuGet packages
+        run: nuget restore ssh-vpn.sln -PackagesDirectory packages
+
+      - name: Build (Release)
+        run: msbuild ssh-vpn.sln /p:Configuration=Release /p:Platform="Any CPU" /m /v:m
+
+      - name: Prepare release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item ssh-vpn/bin/Release/CSSH.exe release/CSSH.exe
+          $h = (Get-FileHash release/CSSH.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path release/CSSH.exe.sha256 -Value "$h  CSSH.exe" -Encoding ascii
+          Get-Item release/CSSH.exe | Format-List Name, Length
+          Get-Content release/CSSH.exe.sha256
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CSSH-windows
+          path: release/
+          if-no-files-found: error
