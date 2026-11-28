@@ -191,6 +191,16 @@ namespace ssh_vpn
             return raw.Trim().Trim(new char[] { '"' }).Trim();
         }
 
+        // Reads a yes/no flag from the registry; tolerant of missing or corrupted values.
+        private static bool FlagOn(object value, bool defaultValue)
+        {
+            if (value == null) return defaultValue;
+            int n;
+            return int.TryParse(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture), out n)
+                ? n != 0
+                : defaultValue;
+        }
+
         private static bool IsValidHost(string host)
         {
             if (host.Length == 0 || host.Length > 253) return false;
@@ -221,7 +231,7 @@ namespace ssh_vpn
                 if (info.Length == 0) return "The file is empty.";
                 if (info.Length > MaxKeyFileBytes) return "The file is too large to be a private key.";
 
-                new PrivateKeyFile(path);
+                using (new PrivateKeyFile(path)) { }
                 return null;
             }
             catch (SshPassPhraseNullOrEmptyException)
@@ -356,7 +366,10 @@ namespace ssh_vpn
             if (useKey)
             {
                 FileInfo fi = new FileInfo(saved);
-                text += "\n\nKey file:\n" + saved + "\n" + (fi.Length / 1024.0).ToString("0.0") + " KB, modified " + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm");
+                if (fi.Exists)
+                    text += "\n\nKey file:\n" + saved + "\n" + (fi.Length / 1024.0).ToString("0.0") + " KB, modified " + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm");
+                else
+                    text += "\n\nKey file:\n" + saved;
             }
             MessageBox.Show(text, "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
@@ -380,12 +393,9 @@ namespace ssh_vpn
                 txt_keyfile.Text = key.GetValue("keyfile") as string ?? string.Empty;
                 txt_password.Text = Secrets.Unprotect(key.GetValue("password") as string);
 
-                object kill = key.GetValue("killswitch");
-                chk_kill.Checked = kill == null || Convert.ToInt32(kill) != 0;
-                object strict = key.GetValue("strict");
-                chk_strict.Checked = strict == null || Convert.ToInt32(strict) != 0;
-                object showip = key.GetValue("showip");
-                chk_geo.Checked = showip != null && Convert.ToInt32(showip) != 0;
+                chk_kill.Checked = FlagOn(key.GetValue("killswitch"), true);
+                chk_strict.Checked = FlagOn(key.GetValue("strict"), true);
+                chk_geo.Checked = FlagOn(key.GetValue("showip"), false);
 
                 string mode = key.GetValue("authmode") as string;
                 if (string.IsNullOrEmpty(mode))

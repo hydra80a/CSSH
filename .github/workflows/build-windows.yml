@@ -1,0 +1,159 @@
+name: Build Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "If set, create/update this GitHub release and upload CSSH.exe to it"
+        required: false
+        default: ""
+  push:
+    branches:
+      - arena/8d7e82c8-cssh
+      - main
+    tags:
+      - "CSSH*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build CSSH.exe (Release)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Ensure .NET Framework 4.6.2 targeting pack
+        shell: pwsh
+        run: |
+          $tp = "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.6.2"
+          if (Test-Path "$tp\mscorlib.dll") {
+            Write-Host "4.6.2 targeting pack already present"
+          } else {
+            choco install netfx-4.6.2-devpack -y --no-progress
+          }
+
+      - name: Restore NuGet packages
+        shell: pwsh
+        run: |
+          nuget restore ssh-vpn.sln -PackagesDirectory packages
+          nuget install SSH.NET -Version 2026.0.0 -OutputDirectory packages -NonInteractive
+
+      - name: Verify Renci.SshNet reference
+        shell: pwsh
+        run: |
+          $want = "packages\SSH.NET.2026.0.0\lib\net462\Renci.SshNet.dll"
+          if (-not (Test-Path $want)) {
+            $alt = Get-ChildItem -Recurse -Filter Renci.SshNet.dll -Path packages -ErrorAction SilentlyContinue |
+                   Where-Object { $_.FullName -match 'net462|net461|netstandard2\.0' } | Select-Object -First 1
+            if ($alt) {
+              New-Item -ItemType Directory -Force (Split-Path $want) | Out-Null
+              Copy-Item $alt.FullName $want
+              Write-Output "::notice::Recovered reference from $($alt.FullName)"
+            }
+          }
+          if (Test-Path $want) {
+            Write-Output "::notice::Reference OK: $want"
+          } else {
+            Write-Output "::error::Reference still missing: $want - listing packages folder:"
+            Get-ChildItem -Recurse packages -ErrorAction SilentlyContinue | Select-Object -First 50 |
+              ForEach-Object { Write-Output "::notice::$($_.FullName)" }
+            exit 1
+          }
+
+      - name: Build (Release)
+        shell: pwsh
+        run: |
+          & msbuild ssh-vpn.sln -p:Configuration=Release "-p:Platform=Any CPU" -m -v:m -nologo 2>&1 | Tee-Object -FilePath build.log
+          $code = $LASTEXITCODE
+          Select-String -Path build.log -Pattern ": (error|warning) " | Select-Object -First 40 | ForEach-Object {
+            $sev = if ($_.Line -match ": error ") { "error" } else { "warning" }
+            Write-Output "::$sev::$($_.Line)"
+          }
+          if ($code -ne 0) {
+            $tail = (Get-Content build.log -Tail 30) -join "`n"
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### msbuild output (tail)`n``````n$tail`n``````"
+          }
+          exit $code
+
+      - name: Prepare release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item ssh-vpn/bin/Release/CSSH.exe release/CSSH.exe
+          $h = (Get-FileHash release/CSSH.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path release/CSSH.exe.sha256 -Value "$h  CSSH.exe" -Encoding ascii
+          Get-Item release/CSSH.exe | Format-List Name, Length
+          Get-Content release/CSSH.exe.sha256
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CSSH-windows
+          path: release/
+          if-no-files-found: error
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.release_tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.event.inputs.release_tag }}"
+          if ("${{ github.ref_type }}" -eq "tag") { $tag = "${{ github.ref_name }}" }
+          if ($tag -eq "") { Write-Host "No release tag requested; skipping."; exit 0 }
+          $hash = (Get-Content release/CSSH.exe.sha256).Split(' ')[0]
+          $sizeKB = [math]::Round((Get-Item release/CSSH.exe).Length / 1KB, 0)
+          $notes = @"
+          ## CSSH 1.2.1
+
+          A simple & modern SSH VPN client for Windows - bug-fix and maintenance release.
+          Single file, no installer, no admin rights, no telemetry.
+
+          ### Files
+          | File | SHA-256 | Size |
+          |------|---------|------|
+          | ``CSSH.exe`` | ``$hash`` | $sizeKB KB |
+
+          ### Requirements
+          - Windows 7 SP1 or later
+          - .NET Framework 4.6.2 or later (preinstalled on Windows 10 / 11)
+
+          ### What's new in 1.2.1
+          - Fixed: a tunnel drop within the first second after connecting was not detected; the kill switch now engages correctly
+          - Fixed: the tray icon was blank and got stuck on the warning icon after a drop
+          - Fixed: the Settings window could crash on corrupted registry values
+          - Fixed: the saved server fingerprint id could mismatch when the stored port was invalid
+          - Security: the build now SHA-256 verifies the nuget.exe used for restore (``nuget.exe.sha256``)
+          - Repository: GPL-3.0 license, ``.gitignore`` and a full README
+
+          ### Verify your download
+          ``certutil -hashfile CSSH.exe SHA256`` must print the SHA-256 value listed above.
+
+          ---
+          Built automatically by GitHub Actions from commit ``${{ github.sha }}``.
+          "@
+          $notes = $notes -replace "(?m)^          ", ""
+          Set-Content -Path release-notes.md -Value $notes -Encoding utf8
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag exists - updating assets."
+            gh release upload $tag release/CSSH.exe release/CSSH.exe.sha256 --clobber
+            gh release edit $tag --title "CSSH 1.2.1" --notes-file release-notes.md
+          } else {
+            Write-Host "Creating release $tag."
+            gh release create $tag release/CSSH.exe release/CSSH.exe.sha256 --target "${{ github.sha }}" --title "CSSH 1.2.1" --notes-file release-notes.md
+          }

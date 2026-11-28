@@ -2,9 +2,11 @@
 # Build CSSH 1.2 with Mono on Linux/WSL. Requires mono-devel and curl.
 #
 # Supply-chain protection: the first successful build writes deps.sha256 (SHA-256 of the SSH.NET
-# package and of every DLL that gets embedded). Later builds ABORT if any hash differs.
-# Review deps.sha256 once, then commit it. To accept a deliberate dependency update:
+# package and of every DLL that gets embedded) and nuget.exe.sha256 (SHA-256 of the nuget.exe used
+# for restore). Later builds ABORT if any hash differs. Review both files once, then commit them.
+# To accept a deliberate dependency update:
 #   ALLOW_DEP_CHANGE=1 bash build-wsl.sh   (and review the new deps.sha256 diff)
+# To download nuget.exe from another mirror, set NUGET_URL.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PROJECT="$ROOT/ssh-vpn"
@@ -12,6 +14,8 @@ PACKAGES="$ROOT/packages"
 OUT="$ROOT/out"
 OBJ="$OUT/obj"
 LOCK="$ROOT/deps.sha256"
+NUGET_LOCK="$ROOT/nuget.exe.sha256"
+NUGET_URL="${NUGET_URL:-https://dist.nuget.org/win-x86-commandline/latest/nuget.exe}"
 SSHNET_VERSION="2026.0.0"
 
 for cmd in mcs resgen mono curl sha256sum; do
@@ -29,13 +33,40 @@ find_sshnet() {
   find "$PACKAGES" -type f -ipath "*/ssh.net*/lib/net462/Renci.SshNet.dll" 2>/dev/null | head -n 1
 }
 
+# Downloads nuget.exe (if needed) and verifies it against nuget.exe.sha256. The first download
+# creates that file: verify the hash independently, then commit it.
+fetch_nuget() {
+  if [ ! -f "$ROOT/nuget.exe" ]; then
+    echo "Downloading nuget.exe from $NUGET_URL ..."
+    curl -fsSL -o "$ROOT/nuget.exe" "$NUGET_URL"
+  fi
+  local sum want
+  sum="$(sha256sum "$ROOT/nuget.exe" | cut -d' ' -f1)"
+  if [ -f "$NUGET_LOCK" ]; then
+    want="$(cut -d' ' -f1 "$NUGET_LOCK")"
+    if [ "$sum" != "$want" ]; then
+      echo "nuget.exe HASH MISMATCH (expected $want, got $sum)."
+      if [ "${ALLOW_DEP_CHANGE:-0}" = "1" ]; then
+        echo "ALLOW_DEP_CHANGE=1 set: updating nuget.exe.sha256. Review this change before committing!"
+        printf '%s  nuget.exe\n' "$sum" > "$NUGET_LOCK"
+      else
+        echo "Delete nuget.exe and retry, or verify the new download and update nuget.exe.sha256."
+        exit 4
+      fi
+    else
+      echo "nuget.exe hash matches nuget.exe.sha256."
+    fi
+  else
+    printf '%s  nuget.exe\n' "$sum" > "$NUGET_LOCK"
+    echo "Created nuget.exe.sha256 (first download). Verify this hash independently, then commit this file."
+  fi
+}
+
 SSH_DLL="$(find_sshnet)"
 if [ -z "$SSH_DLL" ]; then
   echo "Restoring NuGet dependencies (internet access required)..."
-  # The apt "nuget" package is too old for -DependencyVersion, so use the current nuget.exe through mono.
-  if [ ! -f "$ROOT/nuget.exe" ]; then
-    curl -fsSL -o "$ROOT/nuget.exe" https://dist.nuget.org/win-x86-commandline/latest/nuget.exe
-  fi
+  # The apt "nuget" package is too old for -DependencyVersion, so use nuget.exe through mono.
+  fetch_nuget
   (cd "$ROOT" && mono nuget.exe install SSH.NET -Version "$SSHNET_VERSION" -DependencyVersion Lowest -OutputDirectory "$PACKAGES" -NonInteractive)
   SSH_DLL="$(find_sshnet)"
 fi
@@ -126,3 +157,4 @@ rm -rf "$OBJ"
 sha256sum "$OUT/CSSH.exe" | tee "$OUT/CSSH.exe.sha256"
 echo "Build complete: $OUT/CSSH.exe"
 echo "Dependency DLLs were embedded as resources; verify on a clean Windows machine before distribution."
+echo "If deps.sha256 or nuget.exe.sha256 were just created/updated: review them and commit them."

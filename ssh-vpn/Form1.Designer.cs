@@ -31,7 +31,6 @@
             this.components = new System.ComponentModel.Container();
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(Form1));
             this.btnToggle = new System.Windows.Forms.Button();
-            this.githubLink = new System.Windows.Forms.LinkLabel();
             this.btnOpenSettings = new System.Windows.Forms.Button();
             this.timer_check_status = new System.Windows.Forms.Timer(this.components);
             this.notifyIcon1 = new System.Windows.Forms.NotifyIcon(this.components);
@@ -50,17 +49,6 @@
             this.btnToggle.Text = "Connect";
             this.btnToggle.UseVisualStyleBackColor = true;
             this.btnToggle.Click += new System.EventHandler(this.btnToggle_Click);
-            // 
-            // githubLink
-            // 
-            this.githubLink.AutoSize = true;
-            this.githubLink.Location = new System.Drawing.Point(12, 256);
-            this.githubLink.Name = "githubLink";
-            this.githubLink.Size = new System.Drawing.Size(65, 13);
-            this.githubLink.TabIndex = 2;
-            this.githubLink.TabStop = true;
-            this.githubLink.Text = "Github page";
-            this.githubLink.Visible = false;
             // 
             // btnOpenSettings
             // 
@@ -122,7 +110,6 @@
             this.Controls.Add(this.lblStatus);
             this.Controls.Add(this.btnGh);
             this.Controls.Add(this.btnOpenSettings);
-            this.Controls.Add(this.githubLink);
             this.Controls.Add(this.btnToggle);
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
             this.MaximizeBox = false;
@@ -135,7 +122,6 @@
         }
 
         #endregion
-        private System.Windows.Forms.LinkLabel githubLink;
         private System.Windows.Forms.Button btnOpenSettings;
         private System.Windows.Forms.Timer timer_check_status;
         private System.Windows.Forms.NotifyIcon notifyIcon1;

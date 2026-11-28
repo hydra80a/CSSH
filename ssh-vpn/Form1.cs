@@ -25,6 +25,7 @@ namespace ssh_vpn
         public Form1()
         {
             InitializeComponent();
+            notifyIcon1.Icon = this.Icon;
             SystemEvents.SessionEnding += new SessionEndingEventHandler(SystemEvents_SessionEnding);
             lblStatus.Click += new EventHandler(lblStatus_Click);
             BuildGeoControls();
@@ -215,6 +216,7 @@ namespace ssh_vpn
                         lblStatus.Text = "Connected      00:00:00";
                         btnToggle.Text = "Disconnect";
                         connectionInProgress = false;
+                        notifyIcon1.Icon = this.Icon;
                         timer_check_status.Start();
                         if (showIp) StartGeoLookup();
                     });
@@ -337,8 +339,9 @@ namespace ssh_vpn
             using (SHA256 sha = SHA256.Create())
                 fingerprint = "SHA256:" + Convert.ToBase64String(sha.ComputeHash(e.HostKey)).TrimEnd(new char[] { '=' });
 
-            string host = registery_get_data("ip") + ":" + registery_get_data("port");
-            if (host.EndsWith(":")) host += "22";
+            int hostPort;
+            if (!int.TryParse(registery_get_data("port"), out hostPort) || hostPort < 1 || hostPort > 65535) hostPort = 22;
+            string host = registery_get_data("ip") + ":" + hostPort;
             string saved = hostkey_get(host);
 
             // 1.2 pins "<key type> <fingerprint>". Entries from 1.1 hold only the fingerprint:
@@ -436,7 +439,6 @@ namespace ssh_vpn
             portForwarded = null;
             httpProxy = null;
             seconds = 0;
-            back_status = false;
             ClearGeo();
 
             if (restoreProxy)
@@ -446,6 +448,7 @@ namespace ssh_vpn
                 lblStatus.Cursor = Cursors.Default;
                 lblStatus.BackColor = Color.Red;
                 lblStatus.Text = "Not Connected";
+                notifyIcon1.Icon = this.Icon;
             }
             else
             {
@@ -474,6 +477,7 @@ namespace ssh_vpn
             lblStatus.Cursor = Cursors.Default;
             lblStatus.BackColor = Color.Red;
             lblStatus.Text = "Not Connected";
+            notifyIcon1.Icon = this.Icon;
         }
 
         private void btnToggle_Click(object sender, EventArgs e)
@@ -495,12 +499,14 @@ namespace ssh_vpn
             if (connectionInProgress)
             {
                 DialogResult connectingResult = MessageBox.Show("A connection attempt is in progress. Exit anyway?", "Exit Program?", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-                if (connectingResult == DialogResult.No) e.Cancel = true;
+                if (connectingResult == DialogResult.No) { e.Cancel = true; return; }
+                SystemEvents.SessionEnding -= SystemEvents_SessionEnding;
                 return;
             }
             if (sshClient == null || !sshClient.IsConnected)
             {
                 RestoreWindowsProxy();
+                SystemEvents.SessionEnding -= SystemEvents_SessionEnding;
                 return;
             }
 
@@ -524,18 +530,19 @@ namespace ssh_vpn
             settingsForm.ShowDialog();
         }
 
-        bool back_status = false;
         int seconds = 0;
         private void timer_check_status_Tick(object sender, EventArgs e)
         {
-            if (sshClient != null && !sshClient.IsConnected && back_status)
+            if (sshClient != null && !sshClient.IsConnected)
             {
                 bool block = killSwitchEnabled;
                 Disconnect(!block);
 
+                notifyIcon1.BalloonTipTitle = "CSSH 1.2";
                 notifyIcon1.BalloonTipText = block
                     ? "CSSH 1.2: tunnel lost. Proxy-aware apps are BLOCKED. Click Connect, or click the orange status to restore direct internet."
                     : "CSSH 1.2 disconnected";
+                notifyIcon1.BalloonTipIcon = ToolTipIcon.Warning;
                 notifyIcon1.Icon = SystemIcons.Warning;
                 notifyIcon1.ShowBalloonTip(10);
             }
@@ -549,8 +556,6 @@ namespace ssh_vpn
 
                 if (killSwitchEnabled) EnforceProxy();
             }
-
-            back_status = sshClient != null && sshClient.IsConnected;
         }
 
         // ---- IP + flag shown inside the green status box --------------------------------
