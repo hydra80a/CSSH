@@ -1,5 +1,6 @@
 # Build outputs
 out/
+ssh-vpn/EmbeddedDeps.g.props
 bin/
 obj/
 packages/

@@ -69,6 +69,36 @@ jobs:
       - name: Generate embedded dependency list
         shell: pwsh
         run: |
+          # 1) Install transitive dependencies declared in the restored .nuspec files.
+          #    (nuget restore for packages.config does not pull them automatically.)
+          for ($pass = 0; $pass -lt 4; $pass++) {
+            $need = @{}
+            foreach ($n in (Get-ChildItem packages -Recurse -Filter *.nuspec -ErrorAction SilentlyContinue)) {
+              try { [xml]$x = Get-Content $n.FullName -Raw } catch { continue }
+              foreach ($d in $x.SelectNodes("//*[local-name()='dependency']")) {
+                $id = "$($d.id)"
+                if (-not $id) { continue }
+                $ver = "$($d.version)".Trim('[', ']', '(', ')')
+                $ver = ($ver -split ',')[0].Trim()
+                if (-not $ver) { continue }
+                $existing = Get-ChildItem packages -Directory -Filter "$id.*" -ErrorAction SilentlyContinue
+                if (-not $existing) { $need["$id|$ver"] = $true }
+              }
+            }
+            Write-Output "::notice::Closure pass $pass : $($need.Count) package(s) still needed"
+            if ($need.Count -eq 0) { break }
+            foreach ($k in @($need.Keys)) {
+              $parts = $k.Split('|')
+              Write-Output "::notice::nuget install $($parts[0]) $($parts[1])"
+              & nuget install $parts[0] -Version $parts[1] -OutputDirectory packages -NonInteractive | Out-Null
+            }
+          }
+          # 2) Dump what restore produced (full layout) for diagnosability.
+          $tree = (Get-ChildItem packages -Recurse -Include *.dll, *.nuspec |
+                   ForEach-Object { $_.FullName.Substring($PWD.Path.Length + 1) }) -join '%0A'
+          Write-Output "::notice::packages tree:%0A$tree"
+          # 3) Generate ssh-vpn/EmbeddedDeps.g.props (prefer net462 > net461 > netstandard2.0,
+          #    deduped by file name, skipping Renci.SshNet.dll which the project embeds itself).
           $tfms = 'net462','net461','netstandard2.0','netstandard1.6','netstandard1.3'
           $chosen = [ordered]@{}
           foreach ($tfm in $tfms) {
@@ -92,9 +122,7 @@ jobs:
           Set-Content -Path ssh-vpn/EmbeddedDeps.g.props -Value $sb.ToString() -Encoding utf8
           Write-Output "::notice::EmbeddedDeps.g.props lists $($chosen.Count) DLL(s): $($chosen.Keys -join ', ')"
           if ($chosen.Count -eq 0) {
-            Write-Output "::error::No dependency DLLs found under packages\*\lib\* - listing what restore produced:"
-            Get-ChildItem packages -Recurse -Filter *.dll | Select-Object -First 40 |
-              ForEach-Object { Write-Output "::notice::pkg file: $($_.FullName)" }
+            Write-Output "::error::No dependency DLLs found under packages\*\lib\*"
             exit 1
           }
 
@@ -142,6 +170,7 @@ jobs:
           }
           $missing = @()
           $resolved = @{}
+          $parentOf = @{}
           $queue = New-Object System.Collections.Generic.Queue[string]
           $queue.Enqueue("Renci.SshNet.dll")
           while ($queue.Count -gt 0) {
@@ -155,11 +184,14 @@ jobs:
             $asm = [System.Reflection.Assembly]::LoadFile($file.FullName)
             foreach ($r in $asm.GetReferencedAssemblies()) {
               if (Is-FrameworkAssembly $r.Name) { continue }
-              $queue.Enqueue("$($r.Name).dll")
+              $child = "$($r.Name).dll"
+              if (-not $parentOf.ContainsKey($child)) { $parentOf[$child] = $name }
+              $queue.Enqueue($child)
             }
           }
           if ($missing.Count -gt 0) {
-            Write-Output "::error::Assemblies referenced at runtime but NOT embedded in CSSH.exe: $($missing -join ', ')"
+            $detail = ($missing | ForEach-Object { "$_ (referenced by $($parentOf[$_]))" }) -join '%0A'
+            Write-Output "::error::Assemblies referenced at runtime but NOT embedded in CSSH.exe:%0A$detail"
             exit 1
           }
           Write-Output "::notice::OK: all $($resolved.Count) dependency assemblies are embedded ($($resolved.Keys -join ', '))"
