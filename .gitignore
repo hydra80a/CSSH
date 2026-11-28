@@ -1,0 +1,21 @@
+# Build outputs
+out/
+bin/
+obj/
+packages/
+nuget.exe
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# OS junk
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# NOTE: deps.sha256 and nuget.exe.sha256 are the dependency locks.
+# Keep them committed - do not add them here.
